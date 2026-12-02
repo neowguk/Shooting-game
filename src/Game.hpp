@@ -8,7 +8,8 @@
 
 #include "enemy/boss/Boss.hpp"
 #include "bullets/BulletField.hpp"
-#include "stages/stage01/waves/Wave01AimedRise.hpp"
+#include "stages/Wave.hpp"
+#include "stages/stage01/waves/Stage01Waves.hpp"
 
 #include "score/Score.hpp"
 #include "score/HighScore.hpp"
@@ -37,7 +38,7 @@ private:
     float playerShotCooldown_ = 0.f;
 
     sf::Vector2f arenaSize_;
-    Wave01AimedRise firstWave_;
+    Wave firstWave_ = stage01::aimedRise();
     std::optional<Boss> boss_;
 
     sf::Clock clock_;

@@ -42,6 +42,9 @@ public:
     void fireUp(sf::Vector2f origin) {
         addShot(origin, -Pi / 2.f, PlayerShotSpeed);
     }
+     void fireShot(sf::Vector2f origin, float angle, float speed) {
+        addShot(origin, angle, speed);
+    }
 
     // 보스 탄을 팔각형 둘레에 배치한 뒤 바깥쪽으로 발사한다.
     void fireOctagon(

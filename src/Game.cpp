@@ -1,6 +1,7 @@
 #include "Game.hpp"
 
-#include <SFML/Graphics/CircleShape.hpp>
+#include "stages/WaveEnemyRenderer.hpp"
+
 #include <SFML/Graphics/RectangleShape.hpp>
 #include <SFML/Window/Keyboard.hpp>
 
@@ -11,7 +12,6 @@ namespace {
 constexpr float MaxFrameTime = 0.05f;
 constexpr float PlayerShotInterval = 0.1f;
 constexpr float PlayerHitboxSize = 8.f;
-constexpr float WaveEnemyRadius = 18.f;
 
 sf::Vector2f bossStart(sf::Vector2f size) {
     return {size.x * 0.50f, size.y * 0.25f};
@@ -119,14 +119,8 @@ void Game::update(float dt) {
         firstWave_.update(
             dt,
             arenaSize_,
-            playerCenter,
-            [&](sf::Vector2f origin, sf::Vector2f /*velocity*/) {
-                // 기존 BulletField는 속도 대신 조준할 좌표를 받는다.
-                bulletField_.fireFrom(
-                    ShotPattern::Aimed,
-                    origin,
-                    playerCenter
-                );
+            [&](const ShotFn& shoot, sf::Vector2f origin) {
+                shoot(bulletField_, origin, playerCenter);
             }
         );
 
@@ -167,18 +161,7 @@ void Game::render() {
     if (boss_) {
         boss_->draw(target);
     } else {
-        sf::CircleShape enemyBody(WaveEnemyRadius);
-        enemyBody.setOrigin({WaveEnemyRadius, WaveEnemyRadius});
-        enemyBody.setFillColor(sf::Color{170, 80, 255});
-
-        for (const auto& enemy : firstWave_.enemies()) {
-            if (!enemy.visible) {
-                continue;
-            }
-
-            enemyBody.setPosition(enemy.position);
-            target.draw(enemyBody);
-        }
+        WaveEnemyRenderer::draw(target, firstWave_);
     }
 
     bulletField_.draw(target);

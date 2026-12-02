@@ -10,6 +10,7 @@
         "-g",
         "-Wall",
         "-Wextra",
+        "-I${workspaceFolder}/src",
         "${workspaceFolder}/src/main.cpp",
         "${workspaceFolder}/src/ui/UI.cpp",
         "${workspaceFolder}/src/player/Character.cpp",
