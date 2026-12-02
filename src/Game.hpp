@@ -6,20 +6,16 @@
 #include "player/Character.hpp"
 #include "player/PlayerController.hpp"
 
-#include "enemy/AimedEnemy.hpp"
-#include "enemy/RandomEnemy.hpp"
-#include "enemy/FanEnemy.hpp"
-
 #include "enemy/boss/Boss.hpp"
-#include <optional>
-
 #include "bullets/BulletField.hpp"
+#include "stages/stage01/waves/Wave01AimedRise.hpp"
 
 #include "score/Score.hpp"
 #include "score/HighScore.hpp"
 
 #include <SFML/System/Clock.hpp>
 
+#include <optional>
 
 class Game {
 public:
@@ -35,15 +31,15 @@ private:
     UI ui_;
     Character player_;
     PlayerController controller_;
+
     BulletField bulletField_;
     BulletField playerBullets_;
-    float playerShotCooldown_ = 0.f;  
+    float playerShotCooldown_ = 0.f;
+
     sf::Vector2f arenaSize_;
-    AimedEnemy aimedEnemy_;
-    RandomEnemy randomEnemy_;
-    FanEnemy fanEnemy_;
-    int defeatedEnemies_ = 0;
+    Wave01AimedRise firstWave_;
     std::optional<Boss> boss_;
+
     sf::Clock clock_;
     GameOverScreen gameOverScreen_;
     Score score_;

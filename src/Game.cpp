@@ -1,5 +1,6 @@
 #include "Game.hpp"
 
+#include <SFML/Graphics/CircleShape.hpp>
 #include <SFML/Graphics/RectangleShape.hpp>
 #include <SFML/Window/Keyboard.hpp>
 
@@ -9,21 +10,8 @@
 namespace {
 constexpr float MaxFrameTime = 0.05f;
 constexpr float PlayerShotInterval = 0.1f;
-constexpr float RespawnY = -30.f;
-constexpr int KillsToSpawnBoss = 1;
 constexpr float PlayerHitboxSize = 8.f;
-
-sf::Vector2f aimedStart(sf::Vector2f size) {
-    return {size.x * 0.20f, size.y * 0.20f};
-}
-
-sf::Vector2f randomStart(sf::Vector2f size) {
-    return {size.x * 0.80f, size.y * 0.20f};
-}
-
-sf::Vector2f fanStart(sf::Vector2f size) {
-    return {size.x * 0.50f, size.y * 0.80f};
-}
+constexpr float WaveEnemyRadius = 18.f;
 
 sf::Vector2f bossStart(sf::Vector2f size) {
     return {size.x * 0.50f, size.y * 0.25f};
@@ -34,17 +22,13 @@ sf::FloatRect playerHitbox(const sf::FloatRect& playerBounds) {
         playerBounds.position + playerBounds.size * 0.5f;
 
     const sf::Vector2f size{PlayerHitboxSize, PlayerHitboxSize};
-
     return sf::FloatRect{center - size * 0.5f, size};
 }
 }
 
 Game::Game()
     : player_(ui_.center()),
-      arenaSize_(ui_.center() * 2.f),
-      aimedEnemy_(aimedStart(arenaSize_)),
-      randomEnemy_(randomStart(arenaSize_)),
-      fanEnemy_(fanStart(arenaSize_)) {
+      arenaSize_(ui_.center() * 2.f) {
 }
 
 void Game::run() {
@@ -73,16 +57,12 @@ void Game::restart() {
     player_ = Character(ui_.center());
     controller_ = PlayerController{};
 
-    aimedEnemy_ = AimedEnemy(aimedStart(arenaSize_));
-    randomEnemy_ = RandomEnemy(randomStart(arenaSize_));
-    fanEnemy_ = FanEnemy(fanStart(arenaSize_));
+    firstWave_.reset();
+    boss_.reset();
 
     bulletField_.reset();
     playerBullets_.reset();
     playerShotCooldown_ = 0.f;
-
-    defeatedEnemies_ = 0;
-    boss_.reset();
 
     score_.reset();
     gameOver_ = false;
@@ -93,8 +73,10 @@ void Game::update(float dt) {
     controller_.update(player_, focused);
     player_.keepInside(arenaSize_);
 
-    const auto playerPosition = player_.position();
     const auto playerBounds = player_.bounds();
+    const auto playerCenter =
+        playerBounds.position + playerBounds.size * 0.5f;
+    const auto hitbox = playerHitbox(playerBounds);
 
     const bool firing =
         focused && sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Z);
@@ -107,10 +89,7 @@ void Game::update(float dt) {
         }
 
         if (playerShotCooldown_ <= 0.f) {
-            const auto origin =
-                playerBounds.position + playerBounds.size * 0.5f;
-
-            playerBullets_.fireUp(origin);
+            playerBullets_.fireUp(playerCenter);
             playerShotCooldown_ += PlayerShotInterval;
         }
     }
@@ -130,67 +109,36 @@ void Game::update(float dt) {
 
                 boss_->fireIfReady(dt, bulletField_);
 
-                if (boss_->updateLaser(dt, playerHitbox(playerBounds), arenaSize_)) {
+                if (boss_->updateLaser(dt, hitbox, arenaSize_)) {
                     endGame("Boss laser hit");
                     return;
                 }
             }
         }
     } else {
-        aimedEnemy_.updateRespawn(
-            dt, {aimedStart(arenaSize_).x, RespawnY}
-        );
-        randomEnemy_.updateRespawn(
-            dt, {randomStart(arenaSize_).x, RespawnY}
-        );
-        fanEnemy_.updateRespawn(
-            dt, {fanStart(arenaSize_).x, RespawnY}
-        );
-
-        Enemy* const enemies[] = {
-            &aimedEnemy_,
-            &randomEnemy_,
-            &fanEnemy_
-        };
-
-        for (Enemy* enemy : enemies) {
-            if (!enemy->isAlive()) {
-                continue;
-            }
-
-            enemy->update(dt, playerPosition);
-            enemy->takeHits(playerBullets_.consumeHits(enemy->bounds()));
-
-            if (!enemy->isAlive()) {
-                ++defeatedEnemies_;
-
-                if (defeatedEnemies_ == KillsToSpawnBoss) {
-                    bulletField_.reset();
-                    boss_.emplace(bossStart(arenaSize_));
-                    break;
-                }
-
-                continue;
-            }
-
-            if (playerBounds.findIntersection(enemy->bounds())) {
-                endGame("Enemy contact");
-                return;
-            }
-
-            if (enemy->readyToFire(dt)) {
+        firstWave_.update(
+            dt,
+            arenaSize_,
+            playerCenter,
+            [&](sf::Vector2f origin, sf::Vector2f /*velocity*/) {
+                // 기존 BulletField는 속도 대신 조준할 좌표를 받는다.
                 bulletField_.fireFrom(
-                    enemy->shotPattern(),
-                    enemy->shotOrigin(),
-                    playerPosition
+                    ShotPattern::Aimed,
+                    origin,
+                    playerCenter
                 );
             }
+        );
+
+        if (firstWave_.finished()) {
+            bulletField_.reset();
+            boss_.emplace(bossStart(arenaSize_));
         }
     }
 
     bulletField_.move(dt);
 
-    if (bulletField_.hits(playerHitbox(playerBounds))) {
+    if (bulletField_.hits(hitbox)) {
         endGame("Bullet hit");
         return;
     }
@@ -213,15 +161,24 @@ void Game::render() {
     if (boss_) {
         boss_->drawLaser(target);
     }
-    
+
     player_.draw(target);
 
     if (boss_) {
         boss_->draw(target);
     } else {
-        aimedEnemy_.draw(target);
-        randomEnemy_.draw(target);
-        fanEnemy_.draw(target);
+        sf::CircleShape enemyBody(WaveEnemyRadius);
+        enemyBody.setOrigin({WaveEnemyRadius, WaveEnemyRadius});
+        enemyBody.setFillColor(sf::Color{170, 80, 255});
+
+        for (const auto& enemy : firstWave_.enemies()) {
+            if (!enemy.visible) {
+                continue;
+            }
+
+            enemyBody.setPosition(enemy.position);
+            target.draw(enemyBody);
+        }
     }
 
     bulletField_.draw(target);

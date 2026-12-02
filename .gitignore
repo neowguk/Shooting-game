@@ -1,5 +1,5 @@
-/build/
-/dist/
+build/
+src/build/
+src/player/output/
 *.exe
-*.o
 highscore.txt
