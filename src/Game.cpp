@@ -1,7 +1,5 @@
 #include "Game.hpp"
 
-#include "stages/WaveEnemyRenderer.hpp"
-
 #include <SFML/Graphics/RectangleShape.hpp>
 #include <SFML/Window/Keyboard.hpp>
 
@@ -12,10 +10,6 @@ namespace {
 constexpr float MaxFrameTime = 0.05f;
 constexpr float PlayerShotInterval = 0.1f;
 constexpr float PlayerHitboxSize = 8.f;
-
-sf::Vector2f bossStart(sf::Vector2f size) {
-    return {size.x * 0.50f, size.y * 0.25f};
-}
 
 sf::FloatRect playerHitbox(const sf::FloatRect& playerBounds) {
     const auto center =
@@ -57,8 +51,7 @@ void Game::restart() {
     player_ = Character(ui_.center());
     controller_ = PlayerController{};
 
-    firstWave_.reset();
-    boss_.reset();
+    stage_.reset();
 
     bulletField_.reset();
     playerBullets_.reset();
@@ -97,37 +90,13 @@ void Game::update(float dt) {
     // Z를 떼어도 이미 발사한 탄은 계속 이동한다.
     playerBullets_.move(dt);
 
-    if (boss_) {
-        if (boss_->isAlive()) {
-            boss_->takeHits(playerBullets_.consumeHits(boss_->bounds()));
-
-            if (boss_->isAlive()) {
-                if (playerBounds.findIntersection(boss_->bounds())) {
-                    endGame("Boss contact");
-                    return;
-                }
-
-                boss_->fireIfReady(dt, bulletField_);
-
-                if (boss_->updateLaser(dt, hitbox, arenaSize_)) {
-                    endGame("Boss laser hit");
-                    return;
-                }
-            }
-        }
-    } else {
-        firstWave_.update(
+    if (const char* reason = stage_.update(
             dt,
-            arenaSize_,
-            [&](const ShotFn& shoot, sf::Vector2f origin) {
-                shoot(bulletField_, origin, playerCenter);
-            }
-        );
-
-        if (firstWave_.finished()) {
-            bulletField_.reset();
-            boss_.emplace(bossStart(arenaSize_));
-        }
+            StageContext{
+                arenaSize_, playerCenter, playerBounds, hitbox,
+                bulletField_, playerBullets_})) {
+        endGame(reason);
+        return;
     }
 
     bulletField_.move(dt);
@@ -149,20 +118,15 @@ void Game::endGame(const char* reason) {
 }
 
 void Game::render() {
+
     ui_.clear();
     auto& target = ui_.target();
 
-    if (boss_) {
-        boss_->drawLaser(target);
-    }
-
+    stage_.drawBehind(target);
     player_.draw(target);
+    stage_.drawFront(target);
 
-    if (boss_) {
-        boss_->draw(target);
-    } else {
-        WaveEnemyRenderer::draw(target, firstWave_);
-    }
+    bulletField_.draw(target);
 
     bulletField_.draw(target);
     playerBullets_.drawPlayerShots(target);

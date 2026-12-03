@@ -9,8 +9,15 @@
 #include <SFML/Graphics/RenderTarget.hpp>
 #include <SFML/System/Vector2.hpp>
 
+#include <cstddef>
 #include <optional>
 #include <utility>
+#include <vector>
+
+// 스테이지 하나의 내용: 웨이브들을 순서대로 하고, 끝나면 보스가 나온다.
+struct StageData {
+    std::vector<Wave> waves;
+};
 
 struct StageContext {
     sf::Vector2f arenaSize;
@@ -23,15 +30,21 @@ struct StageContext {
 
 class StageRunner {
 public:
-    explicit StageRunner(Wave wave) : wave_(std::move(wave)) {}
+    explicit StageRunner(StageData data) : data_(std::move(data)) {}
 
     void reset() {
-        wave_.reset();
+        for (auto& wave : data_.waves) {
+            wave.reset();
+        }
+        waveIndex_ = 0;
         boss_.reset();
     }
 
     // 플레이어가 죽었다면 사유를, 아니면 nullptr을 돌려준다.
     const char* update(float dt, const StageContext& ctx) {
+        if (!boss_ && waveIndex_ >= data_.waves.size()) {
+            boss_.emplace(bossStart(ctx.arenaSize));
+        }
         return boss_ ? updateBoss(dt, ctx) : updateWave(dt, ctx);
     }
 
@@ -46,8 +59,8 @@ public:
     void drawFront(sf::RenderTarget& target) {
         if (boss_) {
             boss_->draw(target);
-        } else {
-            WaveEnemyRenderer::draw(target, wave_);
+        } else if (waveIndex_ < data_.waves.size()) {
+            WaveEnemyRenderer::draw(target, data_.waves[waveIndex_]);
         }
     }
 
@@ -57,15 +70,17 @@ private:
     }
 
     const char* updateWave(float dt, const StageContext& ctx) {
-        wave_.takeHits([&](const sf::FloatRect& area) {
+        Wave& wave = data_.waves[waveIndex_];
+
+        wave.takeHits([&](const sf::FloatRect& area) {
             return ctx.playerBullets.consumeHits(area);
         });
 
-        if (wave_.touches(ctx.playerBounds)) {
+        if (wave.touches(ctx.playerBounds)) {
             return "Enemy contact";
         }
 
-        wave_.update(
+        wave.update(
             dt,
             ctx.arenaSize,
             [&](const ShotFn& shoot, sf::Vector2f origin) {
@@ -73,9 +88,9 @@ private:
             }
         );
 
-        if (wave_.finished()) {
+        if (wave.finished()) {
             ctx.enemyBullets.reset();
-            boss_.emplace(bossStart(ctx.arenaSize));
+            ++waveIndex_;
         }
         return nullptr;
     }
@@ -102,6 +117,7 @@ private:
         return nullptr;
     }
 
-    Wave wave_;
+    StageData data_;
+    std::size_t waveIndex_ = 0;
     std::optional<Boss> boss_;
 };
